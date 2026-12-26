@@ -1,6 +1,5 @@
 import AppKit
 
-@NSApplicationMain
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
     private var console: NSTextView!
