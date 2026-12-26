@@ -26,7 +26,7 @@ From the repository root:
 
 ```sh
 rustup target add x86_64-apple-darwin
-./scripts/build-macos.sh
+bash scripts/build-macos.sh
 open build/MacDosEmu.app
 ```
 
