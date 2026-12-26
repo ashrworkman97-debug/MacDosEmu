@@ -113,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func appendLine(_ line: String) {
-        let current = console.string ?? ""
+        let current = console.string
         console.string = current + line + "\n"
     }
 
