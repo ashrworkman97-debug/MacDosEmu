@@ -1,0 +1,3 @@
+/build/
+/core-rust/target/
+.DS_Store
