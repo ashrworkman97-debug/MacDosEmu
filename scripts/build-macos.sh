@@ -27,7 +27,7 @@ plutil -replace CFBundleIconFile -string AppIcon "$CONTENTS/Info.plist"
 swiftc -O -target x86_64-apple-macosx10.15 \
   -import-objc-header Sources/MacDosEmu/x8a7.h \
   Sources/MacDosEmu/main.swift \
-  -L "core-rust/target/$TARGET/release" -lX8A7Core \
+  -L "core-rust/target/$TARGET/release" -lx8a7_core \
   -framework AppKit \
   -o "$CONTENTS/MacOS/MacDosEmu"
 
