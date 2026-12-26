@@ -1,15 +1,26 @@
 import AppKit
 
 let output = CommandLine.arguments.dropFirst().first ?? "build/AppIcon.iconset"
-let fileManager = FileManager.default
-try fileManager.createDirectory(atPath: output, withIntermediateDirectories: true, attributes: nil)
+try FileManager.default.createDirectory(atPath: output, withIntermediateDirectories: true, attributes: nil)
 
-let sizes = [16, 32, 64, 128, 256, 512, 1024]
-for size in sizes {
+let entries: [(String, Int)] = [
+    ("icon_16x16.png", 16),
+    ("icon_16x16@2x.png", 32),
+    ("icon_32x32.png", 32),
+    ("icon_32x32@2x.png", 64),
+    ("icon_128x128.png", 128),
+    ("icon_128x128@2x.png", 256),
+    ("icon_256x256.png", 256),
+    ("icon_256x256@2x.png", 512),
+    ("icon_512x512.png", 512),
+    ("icon_512x512@2x.png", 1024)
+]
+
+for (filename, size) in entries {
     let image = NSImage(size: NSSize(width: size, height: size))
     image.lockFocus()
-    let bounds = NSRect(x: 0, y: 0, width: size, height: size)
 
+    let bounds = NSRect(x: 0, y: 0, width: size, height: size)
     NSColor(calibratedRed: 0.78, green: 0.72, blue: 0.58, alpha: 1).setFill()
     NSBezierPath(roundedRect: bounds.insetBy(dx: size * 0.04, dy: size * 0.04),
                  xRadius: size * 0.19, yRadius: size * 0.19).fill()
@@ -30,9 +41,9 @@ for size in sizes {
         .foregroundColor: NSColor(calibratedRed: 0.77, green: 0.91, blue: 0.68, alpha: 1),
         .paragraphStyle: paragraph
     ]
-    let label = "X8A7" as NSString
-    label.draw(in: NSRect(x: screen.minX, y: screen.midY - fontSize * 0.55,
-                          width: screen.width, height: fontSize * 1.3), withAttributes: attributes)
+    ("X8A7" as NSString).draw(in: NSRect(x: screen.minX, y: screen.midY - fontSize * 0.55,
+                                         width: screen.width, height: fontSize * 1.3),
+                              withAttributes: attributes)
 
     NSColor(calibratedRed: 0.48, green: 0.45, blue: 0.37, alpha: 1).setFill()
     NSBezierPath(rect: NSRect(x: size * 0.43, y: size * 0.16, width: size * 0.14, height: size * 0.09)).fill()
@@ -45,8 +56,5 @@ for size in sizes {
           let png = bitmap.representation(using: .png, properties: [:]) else {
         fatalError("Could not render icon at \(size) pixels")
     }
-
-    let suffix = size == 16 ? "16x16" : size == 32 ? "32x32" : size == 64 ? "64x64" : size == 128 ? "128x128" : size == 256 ? "256x256" : size == 512 ? "512x512" : "512x512@2x"
-    let path = "\(output)/icon_\(suffix).png"
-    try png.write(to: URL(fileURLWithPath: path))
+    try png.write(to: URL(fileURLWithPath: "\(output)/\(filename)"))
 }
