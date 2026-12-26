@@ -1,0 +1,26 @@
+name: macOS build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install Rust target
+        run: rustup target add x86_64-apple-darwin
+      - name: Run Rust tests
+        run: cargo test --manifest-path core-rust/Cargo.toml
+      - name: Build native app bundle
+        run: bash scripts/build-macos.sh
+      - name: Upload app bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: MacDosEmu-macOS-x86_64
+          path: build/MacDosEmu.app
