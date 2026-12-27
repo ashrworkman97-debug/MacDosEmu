@@ -11,8 +11,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buildWindow()
         appendLine("MacDosEmu — X8A7-6432")
         appendLine("Native macOS front end. Rust CPU core is ready.")
+        if let machine = machine {
+            let ramMiB = x8a7_machine_ram_size(machine) / (1024 * 1024)
+            appendLine("Guest RAM: \(ramMiB) MiB allocated by the Rust machine.")
+        } else {
+            appendLine("ERROR: The Rust machine could not allocate guest RAM.")
+        }
         appendLine("Press Power On to execute the guest bring-up program.")
-        updateStatus("Powered Off")
+        updateStatus(machine == nil ? "Machine Unavailable" : "Powered Off")
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -95,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let machine = machine else { return }
         x8a7_machine_reset(machine)
         console.string = ""
-        appendLine("Machine reset.")
+        appendLine("Machine reset. Guest RAM cleared.")
         updateStatus("Powered Off")
     }
 
