@@ -418,7 +418,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return cachedUsageText
             }
             let rootDirSectors = ((rootEntries * 32) + bytesPerSector - 1) / bytesPerSector
-            let dataSectors = totalSectors - UInt64(reserved) - fatCount * fatSectors - rootDirSectors
+            let metadataSectors = UInt64(reserved) + fatCount * fatSectors + rootDirSectors
+            guard metadataSectors < totalSectors else {
+                cachedUsageText = "Filesystem usage: invalid FAT layout"
+                return cachedUsageText
+            }
+            let dataSectors = totalSectors - metadataSectors
             guard dataSectors > 0 else {
                 cachedUsageText = "Filesystem usage: invalid FAT layout"
                 return cachedUsageText
@@ -441,14 +446,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     guard offset + 1 < fat.count else { break }
                     let pair = UInt16(fat[offset]) | (UInt16(fat[offset + 1]) << 8)
                     let value = cluster % 2 == 0 ? (pair & 0x0FFF) : (pair >> 4)
-                    if value >= 0x002 { allocated += 1 }
+                    if value >= 0x002 && value < 0x0FF7 { allocated += 1 }
                 }
             } else if fatType == 16 {
                 for cluster in 2..<(count + 2) {
                     let offset = cluster * 2
                     guard offset + 1 < fat.count else { break }
                     let value = UInt16(fat[offset]) | (UInt16(fat[offset + 1]) << 8)
-                    if value >= 0x0002 { allocated += 1 }
+                    if value >= 0x0002 && value < 0xFFF7 { allocated += 1 }
                 }
             } else {
                 for cluster in 2..<(count + 2) {
@@ -456,7 +461,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     guard offset + 3 < fat.count else { break }
                     let value = (UInt32(fat[offset]) | (UInt32(fat[offset + 1]) << 8) |
                                  (UInt32(fat[offset + 2]) << 16) | (UInt32(fat[offset + 3]) << 24)) & 0x0FFFFFFF
-                    if value >= 0x00000002 { allocated += 1 }
+                    if value >= 0x00000002 && value < 0x0FFFFFF7 { allocated += 1 }
                 }
             }
             let clusterBytes = sectorsPerCluster * bytesPerSector
