@@ -8,6 +8,7 @@ MacDosEmu is the native macOS home for the X8A7-6432 project. It is a real AppKi
 - Rust machine core called directly by the AppKit front end through a C ABI.
 - 512 MiB guest RAM allocation with bounds-checked byte reads/writes and reset clearing.
 - A Rust hardware registry that reports CPU, RAM, and virtual-disk readiness to the native UI.
+- Native RAM inspector for reading 16 guest bytes at a hexadecimal address.
 - Tiny interpreted guest bring-up program that writes to the virtual console and halts.
 - File-backed virtual disk image controller with real 512-byte sector-0 reads and writes.
 - Native disk controls to create a 16 MiB image or attach an existing image.
