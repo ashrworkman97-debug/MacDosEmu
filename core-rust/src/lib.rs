@@ -9,6 +9,27 @@ use std::ptr;
 
 const OP_WRITE_CHAR: u32 = 0x01;
 const OP_HALT: u32 = 0x3f;
+const DEVICE_CPU: u32 = 0;
+const DEVICE_RAM: u32 = 1;
+const DEVICE_DISK: u32 = 2;
+
+#[derive(Clone, Copy)]
+struct HardwareManager {
+    cpu_ready: bool,
+    ram_ready: bool,
+    disk_ready: bool,
+}
+
+impl HardwareManager {
+    fn device_ready(&self, id: u32) -> bool {
+        match id {
+            DEVICE_CPU => self.cpu_ready,
+            DEVICE_RAM => self.ram_ready,
+            DEVICE_DISK => self.disk_ready,
+            _ => false,
+        }
+    }
+}
 pub const DEFAULT_RAM_SIZE: usize = 512 * 1024 * 1024;
 pub const DEFAULT_DISK_SIZE: u64 = 16 * 1024 * 1024;
 pub const DISK_SECTOR_SIZE: usize = 512;
@@ -23,6 +44,7 @@ pub struct Machine {
     disk_name: Vec<u8>,
     disk_read_bytes: u64,
     disk_written_bytes: u64,
+    hardware: HardwareManager,
     halted: bool,
     steps: u64,
 }
@@ -44,6 +66,7 @@ impl Machine {
             pc: 0, program, console: Vec::new(), ram,
             disk: None, disk_name: Vec::new(),
             disk_read_bytes: 0, disk_written_bytes: 0,
+            hardware: HardwareManager { cpu_ready: true, ram_ready: true, disk_ready: false },
             halted: false, steps: 0,
         })
     }
@@ -78,6 +101,7 @@ impl Machine {
         let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
         self.disk_name = name.as_bytes().to_vec();
         self.disk = Some(file);
+        self.hardware.disk_ready = true;
         self.disk_read_bytes = 0;
         self.disk_written_bytes = 0;
         true
@@ -194,6 +218,14 @@ pub unsafe extern "C" fn x8a7_machine_write_byte(machine: *mut c_void, address: 
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn x8a7_machine_device_ready(machine: *mut c_void, device_id: u32) -> bool {
+    match (machine as *mut Machine).as_ref() {
+        Some(value) => value.hardware.device_ready(device_id),
+        None => false,
+    }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn x8a7_machine_disk_open(machine: *mut c_void, path: *const c_char, create: bool, size: u64) -> bool {
     if path.is_null() { return false; }
     let machine = match (machine as *mut Machine).as_mut() { Some(value) => value, None => return false };
@@ -304,6 +336,20 @@ mod tests {
     #[test]
     fn default_ram_configuration_is_512_mib() {
         assert_eq!(DEFAULT_RAM_SIZE, 512 * 1024 * 1024);
+    }
+
+    #[test]
+    fn hardware_manager_reports_cpu_ram_and_disk_state() {
+        let path = temporary_disk();
+        let mut machine = small_machine();
+        assert!(machine.hardware.device_ready(DEVICE_CPU));
+        assert!(machine.hardware.device_ready(DEVICE_RAM));
+        assert!(!machine.hardware.device_ready(DEVICE_DISK));
+        assert!(!machine.hardware.device_ready(99));
+        assert!(machine.open_disk(&path, true, 4096));
+        assert!(machine.hardware.device_ready(DEVICE_DISK));
+        drop(machine);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
