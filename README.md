@@ -7,6 +7,7 @@ MacDosEmu is the native macOS home for the X8A7-6432 project. It is a real AppKi
 - Native macOS AppKit application targeting macOS 10.15 Catalina and later.
 - Rust machine core called directly by the AppKit front end through a C ABI.
 - 512 MiB guest RAM allocation with bounds-checked byte reads/writes and reset clearing.
+- A Rust hardware registry that reports CPU, RAM, and virtual-disk readiness to the native UI.
 - Tiny interpreted guest bring-up program that writes to the virtual console and halts.
 - File-backed virtual disk image controller with real 512-byte sector-0 reads and writes.
 - Native disk controls to create a 16 MiB image or attach an existing image.
@@ -58,4 +59,4 @@ The disk image is an ordinary file selected by the user. The emulator does not s
 
 ## Current limitations
 
-The current guest instruction set supports console character output and halt only. Guest-addressable disk commands, general registers, a complete memory bus/device registry, graphics, keyboard input, and compatibility modes are not implemented yet. The disk monitor measures actual virtual-image I/O initiated through the app's storage controls; it does not claim to monitor arbitrary host-drive activity.
+The current guest instruction set supports console character output and halt only. Guest-addressable disk commands, general registers, guest-addressable device bus operations, graphics, keyboard input, and compatibility modes are not implemented yet. The disk monitor measures actual virtual-image I/O initiated through the app's storage controls; it does not claim to monitor arbitrary host-drive activity.
