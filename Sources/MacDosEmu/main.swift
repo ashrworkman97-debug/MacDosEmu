@@ -9,6 +9,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hardwareField: NSTextField!
     private var memoryAddressField: NSTextField!
     private var memoryOutputField: NSTextField!
+    private var hddWindow: NSWindow?
+    private var hddFilenameField: NSTextField?
+    private var hddStateField: NSTextField?
+    private var hddReadField: NSTextField?
+    private var hddWriteField: NSTextField?
+    private var hddReadRateField: NSTextField?
+    private var hddWriteRateField: NSTextField?
+    private var hddCapacityField: NSTextField?
+    private var hddLastRead: UInt64 = 0
+    private var hddLastWritten: UInt64 = 0
+    private var hddLastSample = Date()
+    private var hddTimer: Timer?
+    private var attachedDiskURL: URL?
     private var machine: UnsafeMutableRawPointer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -27,6 +40,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateStatus(machine == nil ? "Machine Unavailable" : "Powered Off")
         refreshDiskStatus()
         refreshHardwareStatus()
+        hddTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.refreshHDDWindow()
+        }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -34,6 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         if let machine = machine { x8a7_machine_free(machine) }
         machine = nil
+        hddTimer?.invalidate()
+        hddTimer = nil
     }
 
     private func buildWindow() {
@@ -96,6 +114,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         diskStatsField.frame = NSRect(x: 545, y: 458, width: 245, height: 18)
         diskStatsField.autoresizingMask = [.width]
         root.addSubview(diskStatsField)
+
+        let hddButton = NSButton(title: "HDD Window…", target: self, action: #selector(showHDDWindow))
+        hddButton.bezelStyle = .rounded
+        hddButton.frame = NSRect(x: 545, y: 392, width: 120, height: 28)
+        root.addSubview(hddButton)
 
         let hardwareLabel = NSTextField(labelWithString: "HARDWARE")
         hardwareLabel.font = .boldSystemFont(ofSize: 10)
@@ -202,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         refreshDiskStatus()
         refreshHardwareStatus()
+        refreshHDDWindow()
     }
 
     @objc private func writeTestSector() {
@@ -214,6 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         appendLine(success ? "Wrote 512 bytes to virtual disk sector 0." : "Disk write failed: attach a writable disk image first.")
         refreshDiskStatus()
+        refreshHDDWindow()
     }
 
     @objc private func readSector() {
@@ -230,6 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             appendLine("Disk read failed: attach an image containing at least 512 bytes.")
         }
         refreshDiskStatus()
+        refreshHDDWindow()
     }
 
     private func refreshDiskStatus() {
@@ -247,6 +273,93 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let read = x8a7_machine_disk_read_bytes(machine)
         let written = x8a7_machine_disk_written_bytes(machine)
         diskStatsField.stringValue = "Read: \(read) B    Written: \(written) B"
+    }
+
+    @objc private func showHDDWindow() {
+        if hddWindow == nil {
+            let frame = NSRect(x: 0, y: 0, width: 500, height: 310)
+            let panel = NSWindow(contentRect: frame,
+                                 styleMask: [.titled, .closable, .miniaturizable],
+                                 backing: .buffered, defer: false)
+            panel.title = "X8A7 — Virtual HDD"
+            panel.center()
+            let root = NSView(frame: frame)
+            panel.contentView = root
+
+            func addLabel(_ text: String, x: CGFloat, y: CGFloat, width: CGFloat, bold: Bool = false) -> NSTextField {
+                let field = NSTextField(labelWithString: text)
+                field.font = NSFont(name: bold ? "Menlo-Bold" : "Menlo", size: 12) ?? .systemFont(ofSize: 12)
+                field.frame = NSRect(x: x, y: y, width: width, height: 22)
+                root.addSubview(field)
+                return field
+            }
+
+            _ = addLabel("VIRTUAL HARD DISK MONITOR", x: 20, y: 270, width: 460, bold: true)
+            hddFilenameField = addLabel("Image: No disk attached", x: 20, y: 230, width: 460)
+            hddStateField = addLabel("Activity: IDLE", x: 20, y: 195, width: 460, bold: true)
+            hddReadField = addLabel("Total read: 0 B", x: 20, y: 150, width: 220)
+            hddWriteField = addLabel("Total written: 0 B", x: 250, y: 150, width: 230)
+            hddReadRateField = addLabel("Read rate: 0 B/s", x: 20, y: 115, width: 220)
+            hddWriteRateField = addLabel("Write rate: 0 B/s", x: 250, y: 115, width: 230)
+            hddCapacityField = addLabel("Image capacity: —", x: 20, y: 75, width: 460)
+            _ = addLabel("Rates use actual disk I/O counters; idle means no I/O in the last sample.", x: 20, y: 25, width: 460)
+            hddWindow = panel
+        }
+        refreshHDDWindow()
+        hddWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func formatByteCount(_ value: UInt64) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(clamping: value), countStyle: .file)
+    }
+
+    private func refreshHDDWindow() {
+        guard let machine = machine, let filename = hddFilenameField,
+              let state = hddStateField, let readField = hddReadField,
+              let writeField = hddWriteField, let readRate = hddReadRateField,
+              let writeRate = hddWriteRateField, let capacity = hddCapacityField else { return }
+
+        let read = x8a7_machine_disk_read_bytes(machine)
+        let written = x8a7_machine_disk_written_bytes(machine)
+        let now = Date()
+        let elapsed = max(now.timeIntervalSince(hddLastSample), 0.001)
+        let readDelta = read >= hddLastRead ? read - hddLastRead : 0
+        let writeDelta = written >= hddLastWritten ? written - hddLastWritten : 0
+        let readPerSecond = UInt64(Double(readDelta) / elapsed)
+        let writePerSecond = UInt64(Double(writeDelta) / elapsed)
+
+        let nameLength = Int(x8a7_machine_disk_name_len(machine))
+        if nameLength > 0 {
+            var bytes = [UInt8](repeating: 0, count: nameLength)
+            let copied = bytes.withUnsafeMutableBufferPointer {
+                x8a7_machine_disk_name_copy(machine, $0.baseAddress, $0.count)
+            }
+            filename.stringValue = "Image: " + String(decoding: bytes.prefix(Int(copied)), as: UTF8.self)
+        } else {
+            filename.stringValue = "Image: No disk attached"
+        }
+        state.stringValue = nameLength == 0 ? "Activity: NO DISK" :
+            (readDelta > 0 && writeDelta > 0 ? "Activity: READING + WRITING" :
+             (readDelta > 0 ? "Activity: READING" :
+              (writeDelta > 0 ? "Activity: WRITING" : "Activity: IDLE")))
+        readField.stringValue = "Total read: " + formatByteCount(read)
+        writeField.stringValue = "Total written: " + formatByteCount(written)
+        readRate.stringValue = "Read rate: " + formatByteCount(readPerSecond) + "/s"
+        writeRate.stringValue = "Write rate: " + formatByteCount(writePerSecond) + "/s"
+
+        if let url = attachedDiskURL,
+           let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+           let size = attributes[.size] as? NSNumber {
+            capacity.stringValue = "Image capacity: " + formatByteCount(size.uint64Value) +
+                "  ·  Raw-image filesystem usage: not yet decoded"
+        } else {
+            capacity.stringValue = "Image capacity: —"
+        }
+
+        hddLastRead = read
+        hddLastWritten = written
+        hddLastSample = now
     }
 
     private func refreshHardwareStatus() {
