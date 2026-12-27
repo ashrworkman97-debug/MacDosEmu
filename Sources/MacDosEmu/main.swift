@@ -117,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let hddButton = NSButton(title: "HDD Window…", target: self, action: #selector(showHDDWindow))
         hddButton.bezelStyle = .rounded
-        hddButton.frame = NSRect(x: 545, y: 392, width: 120, height: 28)
+        hddButton.frame = NSRect(x: 650, y: 22, width: 145, height: 32)
         root.addSubview(hddButton)
 
         let hardwareLabel = NSTextField(labelWithString: "HARDWARE")
