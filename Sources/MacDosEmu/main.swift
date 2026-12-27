@@ -17,6 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hddReadRateField: NSTextField?
     private var hddWriteRateField: NSTextField?
     private var hddCapacityField: NSTextField?
+    private var hddUsageField: NSTextField?
+    private var cachedUsageURL: URL?
+    private var cachedUsageStamp: Date?
+    private var cachedUsageText = "Filesystem usage: unavailable"
     private var hddLastRead: UInt64 = 0
     private var hddLastWritten: UInt64 = 0
     private var hddLastSample = Date()
@@ -217,6 +221,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func reportDiskOpen(_ opened: Bool, url: URL, created: Bool) {
         if opened {
+            attachedDiskURL = url
+            cachedUsageURL = nil
+            cachedUsageStamp = nil
             appendLine(created ? "Created disk image: \(url.lastPathComponent)" : "Disk attached: \(url.lastPathComponent)")
             appendLine(created ? "Created 16 MiB disk image." : "Existing image opened for read/write.")
         } else {
@@ -301,7 +308,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hddReadRateField = addLabel("Read rate: 0 B/s", x: 20, y: 115, width: 220)
             hddWriteRateField = addLabel("Write rate: 0 B/s", x: 250, y: 115, width: 230)
             hddCapacityField = addLabel("Image capacity: —", x: 20, y: 75, width: 460)
-            _ = addLabel("Rates use actual disk I/O counters; idle means no I/O in the last sample.", x: 20, y: 25, width: 460)
+            hddUsageField = addLabel("Filesystem usage: —", x: 20, y: 45, width: 460)
+            _ = addLabel("Usage is calculated from FAT allocation tables when the image contains FAT12/16/32.", x: 20, y: 15, width: 470)
             hddWindow = panel
         }
         refreshHDDWindow()
@@ -317,7 +325,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let machine = machine, let filename = hddFilenameField,
               let state = hddStateField, let readField = hddReadField,
               let writeField = hddWriteField, let readRate = hddReadRateField,
-              let writeRate = hddWriteRateField, let capacity = hddCapacityField else { return }
+              let writeRate = hddWriteRateField, let capacity = hddCapacityField, let usage = hddUsageField else { return }
 
         let read = x8a7_machine_disk_read_bytes(machine)
         let written = x8a7_machine_disk_written_bytes(machine)
@@ -350,16 +358,120 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let url = attachedDiskURL,
            let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
            let size = attributes[.size] as? NSNumber {
-            capacity.stringValue = "Image capacity: " + formatByteCount(size.uint64Value) +
-                "  ·  Raw-image filesystem usage: not yet decoded"
+            capacity.stringValue = "Image capacity: " + formatByteCount(size.uint64Value)
+            usage.stringValue = filesystemUsageText(for: url)
         } else {
             capacity.stringValue = "Image capacity: —"
+            usage.stringValue = "Filesystem usage: unavailable"
         }
 
         hddLastRead = read
         hddLastWritten = written
         hddLastSample = now
     }
+
+
+    // Decode FAT12/16/32 allocation tables from a raw disk image. This reports
+    // allocated data clusters, not directory-entry file sizes (which can differ).
+    private func filesystemUsageText(for url: URL) -> String {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let stamp = attrs?[.modificationDate] as? Date
+        if cachedUsageURL == url, cachedUsageStamp == stamp {
+            return cachedUsageText
+        }
+        cachedUsageURL = url
+        cachedUsageStamp = stamp
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            cachedUsageText = "Filesystem usage: cannot read image"
+            return cachedUsageText
+        }
+        defer { try? handle.close() }
+        do {
+            let boot = try handle.read(upToCount: 512) ?? Data()
+            func u16(_ offset: Int) -> UInt64 {
+                guard offset + 1 < boot.count else { return 0 }
+                return UInt64(boot[offset]) | (UInt64(boot[offset + 1]) << 8)
+            }
+            func u32(_ offset: Int) -> UInt64 {
+                guard offset + 3 < boot.count else { return 0 }
+                return u16(offset) | (u16(offset + 2) << 16)
+            }
+            guard boot.count >= 512, boot[510] == 0x55, boot[511] == 0xAA else {
+                cachedUsageText = "Filesystem usage: no FAT boot sector detected"
+                return cachedUsageText
+            }
+            let bytesPerSector = u16(11)
+            let sectorsPerCluster = u64(13)
+            let reserved = u16(14)
+            let fatCount = u64(16)
+            let rootEntries = u16(17)
+            let total16 = u16(19)
+            let fat16 = u16(22)
+            let total32 = u32(32)
+            let fat32 = u32(36)
+            let totalSectors = total16 != 0 ? total16 : total32
+            let fatSectors = fat16 != 0 ? fat16 : fat32
+            guard bytesPerSector >= 512, bytesPerSector <= 4096,
+                  sectorsPerCluster > 0, sectorsPerCluster <= 128,
+                  reserved > 0, fatCount > 0, fatSectors > 0, totalSectors > 0 else {
+                cachedUsageText = "Filesystem usage: invalid FAT geometry"
+                return cachedUsageText
+            }
+            let rootDirSectors = ((rootEntries * 32) + bytesPerSector - 1) / bytesPerSector
+            let dataSectors = totalSectors - UInt64(reserved) - fatCount * fatSectors - rootDirSectors
+            guard dataSectors > 0 else {
+                cachedUsageText = "Filesystem usage: invalid FAT layout"
+                return cachedUsageText
+            }
+            let clusterCount = dataSectors / (sectorsPerCluster * bytesPerSector)
+            let fatType = clusterCount < 4085 ? 12 : (clusterCount < 65525 ? 16 : 32)
+            let fatOffset = UInt64(reserved) * bytesPerSector
+            let fatByteCount = fatSectors * bytesPerSector
+            guard fatByteCount <= 64 * 1024 * 1024 else {
+                cachedUsageText = "Filesystem usage: FAT table too large to inspect"
+                return cachedUsageText
+            }
+            try handle.seek(toOffset: fatOffset)
+            let fat = try handle.read(upToCount: Int(fatByteCount)) ?? Data()
+            let count = Int(min(clusterCount, UInt64(Int.max - 2)))
+            var allocated: UInt64 = 0
+            if fatType == 12 {
+                for cluster in 2..<(count + 2) {
+                    let offset = cluster + cluster / 2
+                    guard offset + 1 < fat.count else { break }
+                    let pair = UInt16(fat[offset]) | (UInt16(fat[offset + 1]) << 8)
+                    let value = cluster % 2 == 0 ? (pair & 0x0FFF) : (pair >> 4)
+                    if value >= 0x002 { allocated += 1 }
+                }
+            } else if fatType == 16 {
+                for cluster in 2..<(count + 2) {
+                    let offset = cluster * 2
+                    guard offset + 1 < fat.count else { break }
+                    let value = UInt16(fat[offset]) | (UInt16(fat[offset + 1]) << 8)
+                    if value >= 0x0002 { allocated += 1 }
+                }
+            } else {
+                for cluster in 2..<(count + 2) {
+                    let offset = cluster * 4
+                    guard offset + 3 < fat.count else { break }
+                    let value = (UInt32(fat[offset]) | (UInt32(fat[offset + 1]) << 8) |
+                                 (UInt32(fat[offset + 2]) << 16) | (UInt32(fat[offset + 3]) << 24)) & 0x0FFFFFFF
+                    if value >= 0x00000002 { allocated += 1 }
+                }
+            }
+            let clusterBytes = sectorsPerCluster * bytesPerSector
+            let used = allocated * clusterBytes
+            let total = clusterCount * clusterBytes
+            let free = total > used ? total - used : 0
+            cachedUsageText = "FAT\(fatType) · Used: \(formatByteCount(used)) · Free: \(formatByteCount(free))"
+            return cachedUsageText
+        } catch {
+            cachedUsageText = "Filesystem usage: read error"
+            return cachedUsageText
+        }
+    }
+
+    private func u64(_ value: UInt64) -> UInt64 { value }
 
     private func refreshHardwareStatus() {
         guard let machine = machine else { return }
