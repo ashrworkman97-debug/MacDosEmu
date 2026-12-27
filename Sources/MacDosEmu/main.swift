@@ -71,24 +71,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         diskField.autoresizingMask = [.width]
         root.addSubview(diskField)
 
-        let diskButton = NSButton(title: "Create / Attach Disk…", target: self, action: #selector(attachDisk))
-        diskButton.bezelStyle = .rounded
-        diskButton.frame = NSRect(x: 22, y: 452, width: 160, height: 30)
-        root.addSubview(diskButton)
+        let createDiskButton = NSButton(title: "Create Disk…", target: self, action: #selector(createDisk))
+        createDiskButton.bezelStyle = .rounded
+        createDiskButton.frame = NSRect(x: 22, y: 452, width: 115, height: 30)
+        root.addSubview(createDiskButton)
+
+        let attachDiskButton = NSButton(title: "Attach Disk…", target: self, action: #selector(attachDisk))
+        attachDiskButton.bezelStyle = .rounded
+        attachDiskButton.frame = NSRect(x: 145, y: 452, width: 115, height: 30)
+        root.addSubview(attachDiskButton)
 
         let writeButton = NSButton(title: "Write Test Sector", target: self, action: #selector(writeTestSector))
         writeButton.bezelStyle = .rounded
-        writeButton.frame = NSRect(x: 192, y: 452, width: 145, height: 30)
+        writeButton.frame = NSRect(x: 270, y: 452, width: 145, height: 30)
         root.addSubview(writeButton)
 
         let readButton = NSButton(title: "Read Sector", target: self, action: #selector(readSector))
         readButton.bezelStyle = .rounded
-        readButton.frame = NSRect(x: 347, y: 452, width: 110, height: 30)
+        readButton.frame = NSRect(x: 425, y: 452, width: 110, height: 30)
         root.addSubview(readButton)
 
         diskStatsField = NSTextField(labelWithString: "Read: 0 B    Written: 0 B")
         diskStatsField.font = NSFont(name: "Menlo", size: 10) ?? .systemFont(ofSize: 10)
-        diskStatsField.frame = NSRect(x: 470, y: 458, width: 320, height: 18)
+        diskStatsField.frame = NSRect(x: 545, y: 458, width: 245, height: 18)
         diskStatsField.autoresizingMask = [.width]
         root.addSubview(diskStatsField)
 
@@ -154,29 +159,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         root.addSubview(resetButton)
     }
 
-    @objc private func attachDisk() {
+    @objc private func createDisk() {
         guard let machine = machine else { return }
         let panel = NSSavePanel()
-        panel.title = "Create or Attach X8A7 Disk Image"
+        panel.title = "Create X8A7 Disk Image"
         panel.nameFieldStringValue = "X8A7-Disk.img"
-        panel.allowedFileTypes = ["img"]
+        panel.allowedContentTypes = [.data]
         panel.canCreateDirectories = true
-        panel.message = "Choose a new image to create, or select an existing image to attach."
+        panel.message = "Choose where to create a new 16 MiB disk image."
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url, let self = self else { return }
-            let exists = FileManager.default.fileExists(atPath: url.path)
             let opened = url.path.withCString {
-                x8a7_machine_disk_open(machine, $0, !exists, 16 * 1024 * 1024)
+                x8a7_machine_disk_open(machine, $0, true, 16 * 1024 * 1024)
             }
-            if opened {
-                self.appendLine("Disk attached: \(url.lastPathComponent)")
-                self.appendLine(exists ? "Existing image opened for read/write." : "Created 16 MiB disk image.")
-            } else {
-                self.appendLine("ERROR: Could not open disk image at selected location.")
-            }
-            self.refreshDiskStatus()
-            self.refreshHardwareStatus()
+            self.reportDiskOpen(opened, url: url, created: true)
         }
+    }
+
+    @objc private func attachDisk() {
+        guard let machine = machine else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Attach Existing Disk Image"
+        panel.message = "Select an existing disk image (.img, .ima, .dsk, or raw image file)."
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.data]
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url, let self = self else { return }
+            let opened = url.path.withCString {
+                x8a7_machine_disk_open(machine, $0, false, 0)
+            }
+            self.reportDiskOpen(opened, url: url, created: false)
+        }
+    }
+
+    private func reportDiskOpen(_ opened: Bool, url: URL, created: Bool) {
+        if opened {
+            appendLine(created ? "Created disk image: \(url.lastPathComponent)" : "Disk attached: \(url.lastPathComponent)")
+            appendLine(created ? "Created 16 MiB disk image." : "Existing image opened for read/write.")
+        } else {
+            appendLine("ERROR: Could not open disk image: \(url.lastPathComponent)")
+        }
+        refreshDiskStatus()
+        refreshHardwareStatus()
     }
 
     @objc private func writeTestSector() {
