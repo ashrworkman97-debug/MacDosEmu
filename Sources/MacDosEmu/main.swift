@@ -164,7 +164,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let panel = NSSavePanel()
         panel.title = "Create X8A7 Disk Image"
         panel.nameFieldStringValue = "X8A7-Disk.img"
-        panel.allowedContentTypes = [.data]
         panel.canCreateDirectories = true
         panel.message = "Choose where to create a new 16 MiB disk image."
         panel.beginSheetModal(for: window) { [weak self] response in
