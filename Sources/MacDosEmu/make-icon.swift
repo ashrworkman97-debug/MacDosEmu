@@ -17,21 +17,21 @@ let entries: [(String, Int)] = [
 ]
 
 for (filename, size) in entries {
-    let image = NSImage(size: NSSize(width: size, height: size))
+    let image = NSImage(size: NSSize(width: CGFloat(size), height: CGFloat(size)))
     image.lockFocus()
 
-    let bounds = NSRect(x: 0, y: 0, width: size, height: size)
+    let bounds = NSRect(x: 0, y: 0, width: CGFloat(size), height: CGFloat(size))
     NSColor(calibratedRed: 0.78, green: 0.72, blue: 0.58, alpha: 1).setFill()
-    NSBezierPath(roundedRect: bounds.insetBy(dx: size * 0.04, dy: size * 0.04),
-                 xRadius: size * 0.19, yRadius: size * 0.19).fill()
+    NSBezierPath(roundedRect: bounds.insetBy(dx: CGFloat(size) * 0.04, dy: CGFloat(size) * 0.04),
+                 xRadius: CGFloat(size) * 0.19, yRadius: CGFloat(size) * 0.19).fill()
 
-    let bezel = NSRect(x: size * 0.14, y: size * 0.25, width: size * 0.72, height: size * 0.57)
+    let bezel = NSRect(x: CGFloat(size) * 0.14, y: CGFloat(size) * 0.25, width: CGFloat(size) * 0.72, height: CGFloat(size) * 0.57)
     NSColor(calibratedRed: 0.27, green: 0.28, blue: 0.25, alpha: 1).setFill()
-    NSBezierPath(roundedRect: bezel, xRadius: size * 0.07, yRadius: size * 0.07).fill()
+    NSBezierPath(roundedRect: bezel, xRadius: CGFloat(size) * 0.07, yRadius: CGFloat(size) * 0.07).fill()
 
-    let screen = bezel.insetBy(dx: size * 0.055, dy: size * 0.055)
+    let screen = bezel.insetBy(dx: CGFloat(size) * 0.055, dy: CGFloat(size) * 0.055)
     NSColor(calibratedRed: 0.09, green: 0.13, blue: 0.10, alpha: 1).setFill()
-    NSBezierPath(roundedRect: screen, xRadius: size * 0.025, yRadius: size * 0.025).fill()
+    NSBezierPath(roundedRect: screen, xRadius: CGFloat(size) * 0.025, yRadius: CGFloat(size) * 0.025).fill()
 
     let paragraph = NSMutableParagraphStyle()
     paragraph.alignment = .center
@@ -46,9 +46,9 @@ for (filename, size) in entries {
                               withAttributes: attributes)
 
     NSColor(calibratedRed: 0.48, green: 0.45, blue: 0.37, alpha: 1).setFill()
-    NSBezierPath(rect: NSRect(x: size * 0.43, y: size * 0.16, width: size * 0.14, height: size * 0.09)).fill()
-    NSBezierPath(roundedRect: NSRect(x: size * 0.29, y: size * 0.10, width: size * 0.42, height: size * 0.07),
-                 xRadius: size * 0.025, yRadius: size * 0.025).fill()
+    NSBezierPath(rect: NSRect(x: CGFloat(size) * 0.43, y: CGFloat(size) * 0.16, width: CGFloat(size) * 0.14, height: CGFloat(size) * 0.09)).fill()
+    NSBezierPath(roundedRect: NSRect(x: CGFloat(size) * 0.29, y: CGFloat(size) * 0.10, width: CGFloat(size) * 0.42, height: CGFloat(size) * 0.07),
+                 xRadius: CGFloat(size) * 0.025, yRadius: CGFloat(size) * 0.025).fill()
 
     image.unlockFocus()
     guard let tiff = image.tiffRepresentation,
