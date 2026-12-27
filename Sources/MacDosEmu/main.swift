@@ -7,6 +7,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var diskField: NSTextField!
     private var diskStatsField: NSTextField!
     private var hardwareField: NSTextField!
+    private var memoryAddressField: NSTextField!
+    private var memoryOutputField: NSTextField!
     private var machine: UnsafeMutableRawPointer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -101,7 +103,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hardwareField.autoresizingMask = [.width]
         root.addSubview(hardwareField)
 
-        let scroll = NSScrollView(frame: NSRect(x: 22, y: 70, width: 776, height: 345))
+        let memoryLabel = NSTextField(labelWithString: "RAM ADDRESS (HEX)")
+        memoryLabel.font = .boldSystemFont(ofSize: 10)
+        memoryLabel.frame = NSRect(x: 22, y: 398, width: 125, height: 18)
+        root.addSubview(memoryLabel)
+
+        memoryAddressField = NSTextField(string: "00000000")
+        memoryAddressField.font = NSFont(name: "Menlo", size: 10) ?? .systemFont(ofSize: 10)
+        memoryAddressField.frame = NSRect(x: 150, y: 394, width: 100, height: 24)
+        root.addSubview(memoryAddressField)
+
+        let inspectButton = NSButton(title: "Inspect RAM", target: self, action: #selector(inspectMemory))
+        inspectButton.bezelStyle = .rounded
+        inspectButton.frame = NSRect(x: 260, y: 392, width: 105, height: 28)
+        root.addSubview(inspectButton)
+
+        memoryOutputField = NSTextField(labelWithString: "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00")
+        memoryOutputField.font = NSFont(name: "Menlo", size: 10) ?? .systemFont(ofSize: 10)
+        memoryOutputField.frame = NSRect(x: 375, y: 398, width: 423, height: 18)
+        memoryOutputField.autoresizingMask = [.width]
+        root.addSubview(memoryOutputField)
+
+        let scroll = NSScrollView(frame: NSRect(x: 22, y: 70, width: 776, height: 310))
         scroll.borderType = .bezelBorder
         scroll.hasVerticalScroller = true
         scroll.autoresizingMask = [.width, .height]
@@ -207,6 +230,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let ram = x8a7_machine_device_ready(machine, 1) ? "READY" : "OFFLINE"
         let disk = x8a7_machine_device_ready(machine, 2) ? "ATTACHED" : "NOT ATTACHED"
         hardwareField.stringValue = "CPU: \(cpu)    RAM: \(ram)    VIRTUAL DISK: \(disk)"
+    }
+
+    @objc private func inspectMemory() {
+        guard let machine = machine else { return }
+        let rawAddress = memoryAddressField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = rawAddress.hasPrefix("0x") ? String(rawAddress.dropFirst(2)) : rawAddress
+        guard let address = UInt(cleaned, radix: 16), address <= UInt(Int.max) else {
+            memoryOutputField.stringValue = "INVALID ADDRESS"
+            return
+        }
+        var bytes: [String] = []
+        for offset in 0..<16 {
+            let location = Int(address) + offset
+            var value: UInt8 = 0
+            if x8a7_machine_read_byte(machine, location, &value) {
+                bytes.append(String(format: "%02X", value))
+            } else {
+                bytes.append("--")
+            }
+        }
+        memoryOutputField.stringValue = bytes.joined(separator: " ")
     }
 
     @objc private func powerOn() {
