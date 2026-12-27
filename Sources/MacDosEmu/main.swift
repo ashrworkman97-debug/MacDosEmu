@@ -4,6 +4,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
     private var console: NSTextView!
     private var statusField: NSTextField!
+    private var diskField: NSTextField!
+    private var diskStatsField: NSTextField!
     private var machine: UnsafeMutableRawPointer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -17,8 +19,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             appendLine("ERROR: The Rust machine could not allocate guest RAM.")
         }
+        appendLine("Disk controller: no image attached.")
         appendLine("Press Power On to execute the guest bring-up program.")
         updateStatus(machine == nil ? "Machine Unavailable" : "Powered Off")
+        refreshDiskStatus()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -29,12 +33,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func buildWindow() {
-        let frame = NSRect(x: 0, y: 0, width: 760, height: 500)
+        let frame = NSRect(x: 0, y: 0, width: 820, height: 570)
         window = NSWindow(contentRect: frame,
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
         window.title = "MacDosEmu — X8A7-6432"
-        window.minSize = NSSize(width: 560, height: 360)
+        window.minSize = NSSize(width: 650, height: 470)
         window.center()
 
         let root = NSView(frame: frame)
@@ -43,16 +47,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let title = NSTextField(labelWithString: "X8A7-6432  /  MACINTOSH EDITION")
         title.font = NSFont(name: "Menlo-Bold", size: 15) ?? .boldSystemFont(ofSize: 15)
-        title.frame = NSRect(x: 22, y: 452, width: 500, height: 22)
+        title.frame = NSRect(x: 22, y: 528, width: 500, height: 22)
         root.addSubview(title)
 
         statusField = NSTextField(labelWithString: "Powered Off")
         statusField.alignment = .right
-        statusField.frame = NSRect(x: 550, y: 452, width: 185, height: 22)
+        statusField.frame = NSRect(x: 590, y: 528, width: 208, height: 22)
         statusField.autoresizingMask = [.minXMargin]
         root.addSubview(statusField)
 
-        let scroll = NSScrollView(frame: NSRect(x: 22, y: 70, width: 716, height: 365))
+        let diskTitle = NSTextField(labelWithString: "STORAGE DEVICE")
+        diskTitle.font = .boldSystemFont(ofSize: 11)
+        diskTitle.frame = NSRect(x: 22, y: 492, width: 150, height: 18)
+        root.addSubview(diskTitle)
+
+        diskField = NSTextField(labelWithString: "No virtual disk attached")
+        diskField.font = NSFont(name: "Menlo", size: 11) ?? .systemFont(ofSize: 11)
+        diskField.frame = NSRect(x: 165, y: 492, width: 620, height: 18)
+        diskField.autoresizingMask = [.width]
+        root.addSubview(diskField)
+
+        let diskButton = NSButton(title: "Create / Attach Disk…", target: self, action: #selector(attachDisk))
+        diskButton.bezelStyle = .rounded
+        diskButton.frame = NSRect(x: 22, y: 452, width: 160, height: 30)
+        root.addSubview(diskButton)
+
+        let writeButton = NSButton(title: "Write Test Sector", target: self, action: #selector(writeTestSector))
+        writeButton.bezelStyle = .rounded
+        writeButton.frame = NSRect(x: 192, y: 452, width: 145, height: 30)
+        root.addSubview(writeButton)
+
+        let readButton = NSButton(title: "Read Sector", target: self, action: #selector(readSector))
+        readButton.bezelStyle = .rounded
+        readButton.frame = NSRect(x: 347, y: 452, width: 110, height: 30)
+        root.addSubview(readButton)
+
+        diskStatsField = NSTextField(labelWithString: "Read: 0 B    Written: 0 B")
+        diskStatsField.font = NSFont(name: "Menlo", size: 10) ?? .systemFont(ofSize: 10)
+        diskStatsField.frame = NSRect(x: 470, y: 458, width: 320, height: 18)
+        diskStatsField.autoresizingMask = [.width]
+        root.addSubview(diskStatsField)
+
+        let scroll = NSScrollView(frame: NSRect(x: 22, y: 70, width: 776, height: 365))
         scroll.borderType = .bezelBorder
         scroll.hasVerticalScroller = true
         scroll.autoresizingMask = [.width, .height]
@@ -82,6 +118,75 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         root.addSubview(resetButton)
     }
 
+    @objc private func attachDisk() {
+        guard let machine = machine else { return }
+        let panel = NSSavePanel()
+        panel.title = "Create or Attach X8A7 Disk Image"
+        panel.nameFieldStringValue = "X8A7-Disk.img"
+        panel.allowedFileTypes = ["img"]
+        panel.canCreateDirectories = true
+        panel.message = "Choose a new image to create, or select an existing image to attach."
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url, let self = self else { return }
+            let exists = FileManager.default.fileExists(atPath: url.path)
+            let opened = url.path.withCString {
+                x8a7_machine_disk_open(machine, $0, !exists, 16 * 1024 * 1024)
+            }
+            if opened {
+                self.appendLine("Disk attached: \(url.lastPathComponent)")
+                self.appendLine(exists ? "Existing image opened for read/write." : "Created 16 MiB disk image.")
+            } else {
+                self.appendLine("ERROR: Could not open disk image at selected location.")
+            }
+            self.refreshDiskStatus()
+        }
+    }
+
+    @objc private func writeTestSector() {
+        guard let machine = machine else { return }
+        var sector = [UInt8](repeating: 0, count: 512)
+        let marker = Array("X8A7 DISK TEST / SECTOR 0\n".utf8)
+        sector.replaceSubrange(0..<marker.count, with: marker)
+        let success = sector.withUnsafeBufferPointer {
+            x8a7_machine_disk_write_sector(machine, $0.baseAddress, $0.count)
+        }
+        appendLine(success ? "Wrote 512 bytes to virtual disk sector 0." : "Disk write failed: attach a writable disk image first.")
+        refreshDiskStatus()
+    }
+
+    @objc private func readSector() {
+        guard let machine = machine else { return }
+        var sector = [UInt8](repeating: 0, count: 512)
+        let success = sector.withUnsafeMutableBufferPointer {
+            x8a7_machine_disk_read_sector(machine, $0.baseAddress, $0.count)
+        }
+        if success {
+            let preview = String(decoding: sector.prefix(64).prefix(while: { $0 != 0 }), as: UTF8.self)
+            appendLine("Read 512 bytes from virtual disk sector 0.")
+            appendLine("Sector preview: \(preview)")
+        } else {
+            appendLine("Disk read failed: attach an image containing at least 512 bytes.")
+        }
+        refreshDiskStatus()
+    }
+
+    private func refreshDiskStatus() {
+        guard let machine = machine else { return }
+        let count = Int(x8a7_machine_disk_name_len(machine))
+        if count > 0 {
+            var bytes = [UInt8](repeating: 0, count: count)
+            let copied = bytes.withUnsafeMutableBufferPointer {
+                x8a7_machine_disk_name_copy(machine, $0.baseAddress, $0.count)
+            }
+            diskField.stringValue = String(decoding: bytes.prefix(Int(copied)), as: UTF8.self)
+        } else {
+            diskField.stringValue = "No virtual disk attached"
+        }
+        let read = x8a7_machine_disk_read_bytes(machine)
+        let written = x8a7_machine_disk_written_bytes(machine)
+        diskStatsField.stringValue = "Read: \(read) B    Written: \(written) B"
+    }
+
     @objc private func powerOn() {
         guard let machine = machine else { return }
         let steps = x8a7_machine_run(machine)
@@ -101,7 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let machine = machine else { return }
         x8a7_machine_reset(machine)
         console.string = ""
-        appendLine("Machine reset. Guest RAM cleared.")
+        appendLine("Machine reset. Guest RAM cleared; attached disk image retained.")
         updateStatus("Powered Off")
     }
 
@@ -119,8 +224,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func appendLine(_ line: String) {
-        let current = console.string
-        console.string = current + line + "\n"
+        console.string = console.string + line + "\n"
+        console.scrollToEndOfDocument(nil)
     }
 
     private func updateStatus(_ value: String) {
