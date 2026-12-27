@@ -20,7 +20,7 @@ for (filename, size) in entries {
     let image = NSImage(size: NSSize(width: CGFloat(size), height: CGFloat(size)))
     image.lockFocus()
 
-    let bounds = NSRect(x: 0, y: 0, width: size, height: size)
+    let bounds = NSRect(x: 0, y: 0, width: CGFloat(size), height: CGFloat(size))
     NSColor(calibratedRed: 0.78, green: 0.72, blue: 0.58, alpha: 1).setFill()
     NSBezierPath(roundedRect: bounds.insetBy(dx: CGFloat(size) * 0.04, dy: CGFloat(size) * 0.04),
                  xRadius: CGFloat(size) * 0.19, yRadius: CGFloat(size) * 0.19).fill()
