@@ -241,8 +241,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         var bytes: [String] = []
+        let baseAddress = Int(address)
         for offset in 0..<16 {
-            let location = Int(address) + offset
+            let (location, overflow) = baseAddress.addingReportingOverflow(offset)
+            if overflow {
+                bytes.append("--")
+                continue
+            }
             var value: UInt8 = 0
             if x8a7_machine_read_byte(machine, location, &value) {
                 bytes.append(String(format: "%02X", value))
