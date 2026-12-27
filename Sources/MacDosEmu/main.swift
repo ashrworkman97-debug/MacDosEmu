@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusField: NSTextField!
     private var diskField: NSTextField!
     private var diskStatsField: NSTextField!
+    private var hardwareField: NSTextField!
     private var machine: UnsafeMutableRawPointer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -23,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appendLine("Press Power On to execute the guest bring-up program.")
         updateStatus(machine == nil ? "Machine Unavailable" : "Powered Off")
         refreshDiskStatus()
+        refreshHardwareStatus()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -88,7 +90,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         diskStatsField.autoresizingMask = [.width]
         root.addSubview(diskStatsField)
 
-        let scroll = NSScrollView(frame: NSRect(x: 22, y: 70, width: 776, height: 365))
+        let hardwareLabel = NSTextField(labelWithString: "HARDWARE")
+        hardwareLabel.font = .boldSystemFont(ofSize: 10)
+        hardwareLabel.frame = NSRect(x: 22, y: 428, width: 90, height: 16)
+        root.addSubview(hardwareLabel)
+
+        hardwareField = NSTextField(labelWithString: "CPU: —    RAM: —    DISK: —")
+        hardwareField.font = NSFont(name: "Menlo", size: 10) ?? .systemFont(ofSize: 10)
+        hardwareField.frame = NSRect(x: 112, y: 428, width: 686, height: 16)
+        hardwareField.autoresizingMask = [.width]
+        root.addSubview(hardwareField)
+
+        let scroll = NSScrollView(frame: NSRect(x: 22, y: 70, width: 776, height: 345))
         scroll.borderType = .bezelBorder
         scroll.hasVerticalScroller = true
         scroll.autoresizingMask = [.width, .height]
@@ -139,6 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.appendLine("ERROR: Could not open disk image at selected location.")
             }
             self.refreshDiskStatus()
+            self.refreshHardwareStatus()
         }
     }
 
@@ -185,6 +199,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let read = x8a7_machine_disk_read_bytes(machine)
         let written = x8a7_machine_disk_written_bytes(machine)
         diskStatsField.stringValue = "Read: \(read) B    Written: \(written) B"
+    }
+
+    private func refreshHardwareStatus() {
+        guard let machine = machine else { return }
+        let cpu = x8a7_machine_device_ready(machine, 0) ? "READY" : "OFFLINE"
+        let ram = x8a7_machine_device_ready(machine, 1) ? "READY" : "OFFLINE"
+        let disk = x8a7_machine_device_ready(machine, 2) ? "ATTACHED" : "NOT ATTACHED"
+        hardwareField.stringValue = "CPU: \(cpu)    RAM: \(ram)    VIRTUAL DISK: \(disk)"
     }
 
     @objc private func powerOn() {
