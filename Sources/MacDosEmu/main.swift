@@ -387,7 +387,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         defer { try? handle.close() }
         do {
-            let boot = try handle.read(upToCount: 512) ?? Data()
+            let boot = handle.readData(ofLength: 512)
             func u16(_ offset: Int) -> UInt64 {
                 guard offset + 1 < boot.count else { return 0 }
                 return UInt64(boot[offset]) | (UInt64(boot[offset + 1]) << 8)
@@ -437,7 +437,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return cachedUsageText
             }
             try handle.seek(toOffset: fatOffset)
-            let fat = try handle.read(upToCount: Int(fatByteCount)) ?? Data()
+            let fat = handle.readData(ofLength: Int(fatByteCount))
             let count = Int(min(clusterCount, UInt64(Int.max - 2)))
             var allocated: UInt64 = 0
             if fatType == 12 {
